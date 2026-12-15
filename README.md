@@ -74,6 +74,32 @@ Technical notes and verified results: [`docs/A30.md`](docs/A30.md)
 | Soundfont | `gm.sf2` from the PC release |
 | System | Miyoo A30 running spruceOS (or another A30PORTS-compatible frontend) |
 
+### Set up game data
+
+The port does not include any game files. You need to provide two files
+yourself:
+
+1. **`DoomRPG.zip`** — the game assets, generated from your own copy of the
+   BREW game file `doomrpg.bar`:
+   - Locate `doomrpg.bar` from your Doom RPG BREW installation.
+   - Run `BarToZip.exe` (from the PC release) on `doomrpg.bar` to produce
+     `DoomRPG.zip`.
+2. **`gm.sf2`** — the General MIDI soundfont used for music. Copy it from
+   the PC release.
+
+Keep the exact filenames `DoomRPG.zip` and `gm.sf2`; the port looks for
+these names. After extracting the release archive, place both files in the
+`DoomRPG/` folder on your SD card:
+
+```
+/mnt/SDCARD/Roms/A30PORTS/DoomRPG/DoomRPG.zip
+/mnt/SDCARD/Roms/A30PORTS/DoomRPG/gm.sf2
+```
+
+You can also place `DoomRPG.zip` in `DoomRPG/data/` or next to
+`DoomRPG.sh`. Without `DoomRPG.zip` the game shows an error screen and exits;
+without `gm.sf2` it still runs, but music is disabled.
+
 1. Download `DoomRPG-A30.zip` from this repository's
    [Releases](https://github.com/Zandengoff/DoomRPG-a30/releases).
 2. Extract it into `/mnt/SDCARD/Roms/A30PORTS/`.
@@ -92,7 +118,6 @@ A30PORTS/
     data/              # saves and console logs
 ```
 
-`DoomRPG.zip` may also be placed in `DoomRPG/data/` or next to `DoomRPG.sh`.
 See the bundled `README.txt` for the full on-device instructions.
 
 ## Controls
