@@ -16,6 +16,22 @@
 #include "Sound.h"
 #include "SDL_Video.h"
 
+static char* Menu_vibrateIntensityName(int intensity)
+{
+	switch (intensity) {
+	case VIBRATE_OFF:
+		return "off";
+	case VIBRATE_WEAK:
+		return "weak";
+	case VIBRATE_MEDIUM:
+		return "medium";
+	case VIBRATE_STRONG:
+		return "strong";
+	default:
+		return "medium";
+	}
+}
+
 #define MAXSTORES 4
 #define MAXSTORELINES 17 * 2
 
@@ -821,8 +837,8 @@ void Menu_initMenu(Menu_t* menu, int i)
 			MenuItem_Set2(&menuSystem->items[menuSystem->numItems++], "Pos:", text, 0, 0);
 
 			
-			// En el código fuente original se obtiene la memoria RAM del dispositivo
-			// In the actual source code, the device’s RAM memory is obtained
+			// En el cï¿½digo fuente original se obtiene la memoria RAM del dispositivo
+			// In the actual source code, the deviceï¿½s RAM memory is obtained
 			// SDL_snprintf(text, sizeof(text), "%dK", ((menu->doomRpg->m_DeviceInfo).dwRAM + 1023) / 1024);
 			
 			// Actualmente se obtiene el total de toda la momoria inicializada
@@ -1005,6 +1021,13 @@ void Menu_initMenu(Menu_t* menu, int i)
 			}
 
 			MenuItem_Set(&menuSystem->items[menuSystem->numItems++], "Back", 0, 0);
+#ifdef MIYOO_A30
+			/* The panel is fixed at 320x240 turned onto 480x640; there is
+			 * nothing useful to change about fullscreen/resolution here. */
+			MenuItem_Set2(&menuSystem->items[menuSystem->numItems++], "Softkeys:", sdlVideo.displaySoftKeys ? "on" : "off", 0, 0);
+			MenuItem_Set2(&menuSystem->items[menuSystem->numItems++], "Floor/Ceil:", menu->doomRpg->doomCanvas->renderFloorCeilingTextures ? "on" : "off", 0, 0);
+			MenuItem_Set2(&menuSystem->items[menuSystem->numItems++], "Bilinear:", sdlVideo.bilinearFilter ? "on" : "off", 0, 0);
+#else
 			MenuItem_Set2(&menuSystem->items[menuSystem->numItems++], "FullScreen:", sdlVideo.fullScreen ? "on" : "off", 0, 0);
 			MenuItem_Set2(&menuSystem->items[menuSystem->numItems++], "VSync:", sdlVideo.vSync ? "on" : "off", 0, 0);
 			MenuItem_Set2(&menuSystem->items[menuSystem->numItems++], "IntScaling:", sdlVideo.integerScaling ? "on" : "off", 0, 0);
@@ -1017,6 +1040,7 @@ void Menu_initMenu(Menu_t* menu, int i)
 			MenuItem_Set(&menuSystem->items[menuSystem->numItems++], textDivider, 3, 0);
 			MenuItem_Set2(&menuSystem->items[menuSystem->numItems++], "Softkeys:", sdlVideo.displaySoftKeys ? "on" : "off", 0, 0);
 			MenuItem_Set2(&menuSystem->items[menuSystem->numItems++], "Floor/Ceil:", menu->doomRpg->doomCanvas->renderFloorCeilingTextures ? "on" : "off", 0, 0);
+#endif
 			
 			break;
 		}
@@ -1036,7 +1060,9 @@ void Menu_initMenu(Menu_t* menu, int i)
 
 			MenuItem_Set(&menuSystem->items[menuSystem->numItems++], "Back", 0, 0);
 			MenuItem_Set(&menuSystem->items[menuSystem->numItems++], "Bindings", 0, 0);
+#ifndef MIYOO_A30
 			MenuItem_Set(&menuSystem->items[menuSystem->numItems++], "Mouse", 0, 0);
+#endif
 			MenuItem_Set(&menuSystem->items[menuSystem->numItems++], "Controller", 0, 0);
 			break;
 		}
@@ -1136,7 +1162,12 @@ void Menu_initMenu(Menu_t* menu, int i)
 			MenuItem_Set2(&menuSystem->items[menuSystem->numItems++], "Menu Open/Back:", NULL, 0, 11);
 			MenuItem_Set2(&menuSystem->items[menuSystem->numItems++], "", NULL, 1 | 8, 11);
 
-			MenuItem_Set(&menuSystem->items[menuSystem->numItems++], "Reset Binds", 0, 0);
+#ifdef MIYOO_A30
+			MenuItem_Set2(&menuSystem->items[menuSystem->numItems++], "Number Pad:", NULL, 0, KEYBIND_NUMPAD);
+			MenuItem_Set2(&menuSystem->items[menuSystem->numItems++], "", NULL, 1 | 8, KEYBIND_NUMPAD);
+#endif
+
+			MenuItem_Set(&menuSystem->items[menuSystem->numItems++], "Reset Binds", 0, KEYBIND_RESET);
 			break;
 		}
 
@@ -1181,9 +1212,10 @@ void Menu_initMenu(Menu_t* menu, int i)
 
 			MenuItem_Set(&menuSystem->items[menuSystem->numItems++], "Back", 0, 0);
 
-			MenuItem_Set2(&menuSystem->items[menuSystem->numItems++], "Vibrate:",
-				menu->doomRpg->doomCanvas->vibrateEnabled ? "on" : "off", 0, 0);
+			MenuItem_Set2(&menuSystem->items[menuSystem->numItems++], "Rumble:",
+				Menu_vibrateIntensityName(menu->doomRpg->doomCanvas->vibrateIntensity), 0, 0);
 
+#ifndef MIYOO_A30
 			MenuItem_Set(&menuSystem->items[menuSystem->numItems], "D-Zone L:", 0, 0);
 			SDL_snprintf(menuSystem->items[menuSystem->numItems].textField2,
 				sizeof(menuSystem->items[menuSystem->numItems].textField2), "%d%%", (sdlController.deadZoneLeft * 100) / 100);
@@ -1193,6 +1225,7 @@ void Menu_initMenu(Menu_t* menu, int i)
 			SDL_snprintf(menuSystem->items[menuSystem->numItems].textField2,
 				sizeof(menuSystem->items[menuSystem->numItems].textField2), "%d%%", (sdlController.deadZoneRight * 100) / 100);
 			menuSystem->numItems++;
+#endif
 
 			MenuItem_Set(&menuSystem->items[menuSystem->numItems++], "Reset Defaults", 0, 0);
 
@@ -1338,7 +1371,6 @@ int Menu_select(Menu_t* menu, int menuId, int itemId)
 						return MENU_SOUND;
 					}
 				}
-
 #if 0 // Original Code
 			if (doomCanvas->sndFXOnly == false) {
 				if (itemId == 0) {
@@ -1946,6 +1978,21 @@ int Menu_select(Menu_t* menu, int menuId, int itemId)
 			if (itemId == 0) {
 				return menuSystem->oldMenu;
 			}
+#ifdef MIYOO_A30
+			else if (itemId == 1) { // Softkeys
+				sdlVideo.displaySoftKeys ^= true;
+				DoomCanvas_setSoftKeys(menu->doomRpg->doomCanvas, sdlVideo.displaySoftKeys);
+				strncpy(menuSystem->items[itemId].textField2, sdlVideo.displaySoftKeys ? "on" : "off", sizeof(menuSystem->items[itemId].textField2));
+			}
+			else if (itemId == 2) { // Floor/ceiling textures
+				menu->doomRpg->doomCanvas->renderFloorCeilingTextures ^= true;
+				strncpy(menuSystem->items[itemId].textField2, menu->doomRpg->doomCanvas->renderFloorCeilingTextures ? "on" : "off", sizeof(menuSystem->items[itemId].textField2));
+			}
+			else if (itemId == 3) { // Bilinear presenter filter
+				sdlVideo.bilinearFilter ^= true;
+				strncpy(menuSystem->items[itemId].textField2, sdlVideo.bilinearFilter ? "on" : "off", sizeof(menuSystem->items[itemId].textField2));
+			}
+#else
 			else if (itemId == 1) { // New Full Screen Option
 				sdlVideo.fullScreen ^= true;
 				strncpy(menuSystem->items[itemId].textField2, sdlVideo.fullScreen ? "on" : "off", sizeof(menuSystem->items[itemId].textField2));
@@ -1975,12 +2022,14 @@ int Menu_select(Menu_t* menu, int menuId, int itemId)
 			}
 			else if (itemId == 7) { // New display SoftKeys Option
 				sdlVideo.displaySoftKeys ^= true;
+				DoomCanvas_setSoftKeys(menu->doomRpg->doomCanvas, sdlVideo.displaySoftKeys);
 				strncpy(menuSystem->items[itemId].textField2, sdlVideo.displaySoftKeys ? "on" : "off", sizeof(menuSystem->items[itemId].textField2));
 			}
 			else if (itemId == 8) { // New display SoftKeys Option
 				menu->doomRpg->doomCanvas->renderFloorCeilingTextures ^= true;
 				strncpy(menuSystem->items[itemId].textField2, menu->doomRpg->doomCanvas->renderFloorCeilingTextures ? "on" : "off", sizeof(menuSystem->items[itemId].textField2));
 			}
+#endif
 
 			Game_saveConfig(menu->doomRpg->game, 0);
 			menuSystem->paintMenu = true;
@@ -1997,12 +2046,18 @@ int Menu_select(Menu_t* menu, int menuId, int itemId)
 			else if (itemId == 1) { // Bindings
 				return (menuSystem->type == 1) ? MENU_INGAME_BINDINGS : MENU_BINDINGS;
 			}
+#ifndef MIYOO_A30
 			else if (itemId == 2) { // Mouse
 				return (menuSystem->type == 1) ? MENU_INGAME_MOUSE : MENU_MOUSE;
 			}
 			else if (itemId == 3) { // Controller
 				return (menuSystem->type == 1) ? MENU_INGAME_CONTROLLER : MENU_CONTROLLER;
 			}
+#else
+			else if (itemId == 2) { // Controller
+				return (menuSystem->type == 1) ? MENU_INGAME_CONTROLLER : MENU_CONTROLLER;
+			}
+#endif
 
 			return menuSystem->menu;
 			break;
@@ -2075,7 +2130,7 @@ int Menu_select(Menu_t* menu, int menuId, int itemId)
 					Game_saveConfig(menuSystem->doomRpg->game, 0);
 					return menuSystem->oldMenu;
 				}
-				else if (itemId == 27) {
+				else if (menuSystem->items[itemId].action == KEYBIND_RESET) {
 					// Apply changes to default
 					SDL_memcpy(keyMappingTemp, keyMappingDefault, sizeof(keyMapping));
 				}
@@ -2130,18 +2185,25 @@ int Menu_select(Menu_t* menu, int menuId, int itemId)
 				Game_saveConfig(menuSystem->doomRpg->game, 0);
 				return menuSystem->oldMenu;
 			}
-			else if (itemId == 1) { // Vibrate
+			else if (itemId == 1) { // Rumble intensity
 
-				doomCanvas->vibrateEnabled ^= true;
+				int intensity = doomCanvas->vibrateIntensity + 1;
 
-				if (doomCanvas->vibrateEnabled) {
-					DoomCanvas_startShake(doomCanvas, 0, 0, 500);
-					strncpy(menuSystem->items[itemId].textField2, "on", sizeof(menuSystem->items[itemId].textField2));
+				if (intensity > VIBRATE_STRONG) {
+					intensity = VIBRATE_OFF;
+				}
+				DoomCanvas_setVibrateIntensity(doomCanvas, intensity);
+				strncpy(menuSystem->items[itemId].textField2, Menu_vibrateIntensityName(intensity), sizeof(menuSystem->items[itemId].textField2));
+
+				if (intensity != VIBRATE_OFF) {
+					/* 150 ms, the same as the in-game damage pulse. */
+					DoomCanvas_startShake(doomCanvas, 0, 0, 150);
 				}
 				else {
-					strncpy(menuSystem->items[itemId].textField2, "off", sizeof(menuSystem->items[itemId].textField2));
+					DoomCanvas_vibrate(doomCanvas, 0);
 				}
 			}
+#ifndef MIYOO_A30
 			else if (itemId == 2) { // Death Zone Left
 				sdlController.deadZoneLeft += 5;
 				if (sdlController.deadZoneLeft > 100) {
@@ -2161,16 +2223,23 @@ int Menu_select(Menu_t* menu, int menuId, int itemId)
 					sizeof(menuSystem->items[itemId].textField2), "%d%%", (sdlController.deadZoneRight * 100) / 100);
 			}
 			else if (itemId == 4) { // Reset Defaults
-				doomCanvas->vibrateEnabled = true;
+				DoomCanvas_setVibrateIntensity(doomCanvas, VIBRATE_MEDIUM);
+				strncpy(menuSystem->items[1].textField2, Menu_vibrateIntensityName(VIBRATE_MEDIUM), sizeof(menuSystem->items[1].textField2));
 				sdlController.deadZoneLeft = 25;
 				sdlController.deadZoneRight = 25;
 
-				SDL_snprintf(menuSystem->items[itemId - 2].textField2,
-					sizeof(menuSystem->items[itemId - 2].textField2), "%d%%", (sdlController.deadZoneLeft * 100) / 100);
+				SDL_snprintf(menuSystem->items[2].textField2,
+					sizeof(menuSystem->items[2].textField2), "%d%%", (sdlController.deadZoneLeft * 100) / 100);
 
-				SDL_snprintf(menuSystem->items[itemId - 1].textField2,
-					sizeof(menuSystem->items[itemId - 1].textField2), "%d%%", (sdlController.deadZoneRight * 100) / 100);
+				SDL_snprintf(menuSystem->items[3].textField2,
+					sizeof(menuSystem->items[3].textField2), "%d%%", (sdlController.deadZoneRight * 100) / 100);
 			}
+#else
+			else if (itemId == 2) { // Reset Defaults
+				DoomCanvas_setVibrateIntensity(doomCanvas, VIBRATE_MEDIUM);
+				strncpy(menuSystem->items[1].textField2, Menu_vibrateIntensityName(VIBRATE_MEDIUM), sizeof(menuSystem->items[1].textField2));
+			}
+#endif
 
 			return menuSystem->menu;
 			break;

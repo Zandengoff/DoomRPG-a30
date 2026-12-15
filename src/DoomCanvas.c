@@ -19,6 +19,10 @@
 #include "Combat.h"
 #include "SDL_Video.h"
 
+#ifdef MIYOO_A30
+#include "a30/a30_platform.h"
+#endif
+
 static char processing[] = "Processing...";
 static char justAMoment[] = "(Just a moment!)";
 
@@ -134,7 +138,7 @@ DoomCanvas_t* DoomCanvas_init(DoomCanvas_t* doomCanvas, DoomRPG_t* doomRpg) // 0
 	doomCanvas->mouseSensitivity = 50;
 	doomCanvas->mouseYMove = true;
 	doomCanvas->sndPriority = false;
-	doomCanvas->vibrateEnabled = true;
+	DoomCanvas_setVibrateIntensity(doomCanvas, VIBRATE_MEDIUM);
 	doomCanvas->renderFloorCeilingTextures = true;
 
 	return doomCanvas;
@@ -368,7 +372,7 @@ void DoomCanvas_combatState(DoomCanvas_t* doomCanvas)
 		DoomCanvas_drawRGB(doomCanvas);
 	}
 
-	// En el código original esta función está en la función "Hud_drawEffects", pero decidí moverla aquí, 
+	// En el cï¿½digo original esta funciï¿½n estï¿½ en la funciï¿½n "Hud_drawEffects", pero decidï¿½ moverla aquï¿½, 
 	// esto evita que se superponga a otros objetos dibujados previamente.
 	// 
 	// In the original code this function is in the "Hud_drawEffects" function, but I decided to move it here, 
@@ -427,7 +431,7 @@ void DoomCanvas_dialogState(DoomCanvas_t* doomCanvas)
 	DoomCanvas_updateView(doomCanvas);
 	DoomCanvas_drawRGB(doomCanvas);
 
-	// En el código original esta función está en la función "Hud_drawEffects", pero decidí moverla aquí, 
+	// En el cï¿½digo original esta funciï¿½n estï¿½ en la funciï¿½n "Hud_drawEffects", pero decidï¿½ moverla aquï¿½, 
 	// esto evita que se superponga a otros objetos dibujados previamente.
 	// 
 	// In the original code this function is in the "Hud_drawEffects" function, but I decided to move it here, 
@@ -1214,7 +1218,7 @@ void DoomCanvas_drawStory(DoomCanvas_t* doomCanvas)
 void DoomCanvas_drawRGB(DoomCanvas_t* doomCanvas)
 {
 	// Port:
-	// aplicar esta función antes de actualizar el framebuffer
+	// aplicar esta funciï¿½n antes de actualizar el framebuffer
 	// apply this function before updating the framebuffer
 	//if (doomCanvas->doomRpg->player->berserkerTics) {
 		//Render_setBerserkColor(doomCanvas->doomRpg->render);
@@ -2301,6 +2305,7 @@ void DoomCanvas_loadMap(DoomCanvas_t* doomCanvas, int mapID)
 {
 	int stateNum;
 
+	printf("DoomCanvas_loadMap: id=%d\n", mapID);
 	doomCanvas->loadMapID = mapID;
 	Sound_stopSounds(doomCanvas->doomRpg->sound);
 	if (doomCanvas->loadMapID == MAP_END_GAME) {
@@ -2317,6 +2322,8 @@ void DoomCanvas_loadMap(DoomCanvas_t* doomCanvas, int mapID)
 
 boolean DoomCanvas_loadMedia(DoomCanvas_t* doomCanvas)
 {
+	printf("DoomCanvas_loadMedia: id=%d activeLoad=%d\n",
+		doomCanvas->loadMapID, doomCanvas->doomRpg->game->activeLoadType);
 	DoomCanvas_unloadMedia(doomCanvas);
 	doomCanvas->menuSystem->imgBG = NULL;
 	Render_freeRuntime(doomCanvas->render);
@@ -2566,7 +2573,7 @@ void DoomCanvas_playingState(DoomCanvas_t* doomCanvas)
 
 			DoomCanvas_updateView(doomCanvas);
 			applyBerserk = true;
-		} // <- Agregué el corchete aquí, ya que necesito que los gráficos se actualicen siempre en cada cuadro, 
+		} // <- Agreguï¿½ el corchete aquï¿½, ya que necesito que los grï¿½ficos se actualicen siempre en cada cuadro, 
 		  //    sin que intervengan las actualizaciones del movimiento del jugador.
 		  // <- I added the bracket here as I need the graphics to always update on every frame, 
 		  //    without player movement updates intervening.
@@ -2585,7 +2592,7 @@ void DoomCanvas_playingState(DoomCanvas_t* doomCanvas)
 
 			DoomCanvas_drawRGB(doomCanvas);
 
-			// En el código original esta función está en la función "Hud_drawEffects", pero decidí moverla aquí, 
+			// En el cï¿½digo original esta funciï¿½n estï¿½ en la funciï¿½n "Hud_drawEffects", pero decidï¿½ moverla aquï¿½, 
 			// esto evita que se superponga a otros objetos dibujados previamente.
 			// 
 			// In the original code this function is in the "Hud_drawEffects" function, but I decided to move it here, 
@@ -3310,6 +3317,20 @@ void DoomCanvas_startSpeedTest(DoomCanvas_t* doomCanvas, boolean b)
 }
 
 
+void DoomCanvas_setVibrateIntensity(DoomCanvas_t* doomCanvas, int intensity)
+{
+	if (intensity < VIBRATE_OFF || intensity > VIBRATE_STRONG) {
+		intensity = VIBRATE_MEDIUM;
+	}
+
+	doomCanvas->vibrateIntensity = intensity;
+	doomCanvas->vibrateEnabled = (intensity != VIBRATE_OFF);
+
+#ifdef MIYOO_A30
+	A30_RumbleSetIntensity(intensity);
+#endif
+}
+
 void DoomCanvas_vibrate(DoomCanvas_t* doomCanvas, int i)
 {
 	DoomRPG_t* doomRpg;
@@ -3319,16 +3340,42 @@ void DoomCanvas_vibrate(DoomCanvas_t* doomCanvas, int i)
 		i = 500;
 	}
 
-	// Use game controller
-	if (sdlController.gGameController) {
-		SDL_GameControllerRumble(sdlController.gGameController, 0, 0, 1); // Stop
-		SDL_GameControllerRumble(sdlController.gGameController, 0xFFFF, 0xFFFF, i);
+#ifdef MIYOO_A30
+	(void)doomRpg;
+	A30_Rumble(i);
+#else
+	{
+		Uint16 magnitude;
+		float strength;
+
+		switch (doomCanvas->vibrateIntensity) {
+		case VIBRATE_WEAK:
+			magnitude = 0x5555;
+			strength = 0.33f;
+			break;
+		case VIBRATE_STRONG:
+			magnitude = 0xFFFF;
+			strength = 1.0f;
+			break;
+		case VIBRATE_MEDIUM:
+		default:
+			magnitude = 0xAAAA;
+			strength = 0.66f;
+			break;
+		}
+
+		// Use game controller
+		if (sdlController.gGameController) {
+			SDL_GameControllerRumble(sdlController.gGameController, 0, 0, 1); // Stop
+			SDL_GameControllerRumble(sdlController.gGameController, magnitude, magnitude, i);
+		}
+		//Use haptics
+		else if (sdlController.gJoyHaptic) {
+			SDL_HapticRumbleStop(sdlController.gJoyHaptic);
+			SDL_HapticRumblePlay(sdlController.gJoyHaptic, strength, i);
+		}
 	}
-	//Use haptics
-	else if (sdlController.gJoyHaptic) {
-		SDL_HapticRumbleStop(sdlController.gJoyHaptic);
-		SDL_HapticRumblePlay(sdlController.gJoyHaptic, 1.0, i);
-	}
+#endif
 }
 
 void DoomCanvas_startup(DoomCanvas_t* doomCanvas)
@@ -3397,6 +3444,9 @@ void DoomCanvas_startup(DoomCanvas_t* doomCanvas)
 			}
 			doomCanvas->displaySoftKeys = true;
 		}
+	}
+	else {
+		doomCanvas->displaySoftKeys = false;
 	}
 
 	if (height & 1) {
@@ -3482,6 +3532,46 @@ void DoomCanvas_startup(DoomCanvas_t* doomCanvas)
 	DoomRPG_createImage(doomCanvas->doomRpg, "a.bmp", true, &doomCanvas->imgFont);
 	DoomRPG_createImage(doomCanvas->doomRpg, "larger_font.bmp", true, &doomCanvas->imgLargerFont);
 	DoomRPG_createImage(doomCanvas->doomRpg, "b.bmp", true, &doomCanvas->imgMapCursor);
+}
+
+/* Re-apply the softkey row without rebuilding the HUD images or the
+ * width-based render buffers.  The menu uses this so turning Softkeys off
+ * removes the bottom hint strip and gives the 20 pixels back to the view
+ * immediately, instead of waiting for the next full startup. */
+void DoomCanvas_setSoftKeys(DoomCanvas_t* doomCanvas, boolean on)
+{
+	DoomRPG_t* doomRpg;
+	int displayH, clipH, height;
+
+	doomRpg = doomCanvas->doomRpg;
+	doomCanvas->displaySoftKeys = on && (doomCanvas->clipRect.h >= 148);
+
+	displayH = doomCanvas->clipRect.h;
+	clipH = doomCanvas->clipRect.h;
+	height = displayH - doomRpg->hud->statusBarHeight - doomRpg->hud->statusTopBarHeight;
+
+	if (doomCanvas->displaySoftKeys) {
+		height -= 20;
+		clipH = doomCanvas->softKeyY;
+	}
+	if (height & 1) {
+		--height;
+	}
+
+	doomCanvas->displayRect.h = doomRpg->hud->statusBarHeight + height + doomRpg->hud->statusTopBarHeight;
+	doomCanvas->displayRect.y = (clipH - doomCanvas->displayRect.h) / 2;
+	doomCanvas->SCR_CY = doomCanvas->displayRect.h / 2;
+	doomCanvas->screenRect.y = doomCanvas->displayRect.y + doomRpg->hud->statusTopBarHeight;
+	doomCanvas->screenRect.h = height;
+
+	/* Only the height changes, so keep Render_setup's width-sized buffers. */
+	doomCanvas->render->screenY = doomCanvas->screenRect.y;
+	doomCanvas->render->screenHeight = doomCanvas->screenRect.h;
+	if (doomCanvas->render->screenHeight & 1) {
+		--doomCanvas->render->screenHeight;
+	}
+	doomCanvas->render->halfScreenHeight = doomCanvas->render->screenHeight / 2;
+	doomCanvas->render->fracHalfScreenHeight = (doomCanvas->render->halfScreenHeight << FRACBITS) - 0x8000;
 }
 
 void DoomCanvas_uncoverAutomap(DoomCanvas_t* doomCanvas)

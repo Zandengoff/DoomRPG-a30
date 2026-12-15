@@ -13,7 +13,7 @@
 
 #define INIT_ALLSOUNDS	1
 
-static soundTable[MAX_AUDIOFILES] = {
+static int soundTable[MAX_AUDIOFILES] = {
 	5039, 5040, 5042, 5043, 5044, 5045, 5046, 5047, 5048, 5049, 5050,
 	5051, 5052, 5053, 5054, 5055, 5057, 5058, 5059, 5060, 5061, 5062,
 	5063, 5064, 5065, 5066, 5067, 5068, 5069, 5070, 5071, 5072, 5073,
@@ -66,11 +66,14 @@ Sound_t* Sound_init(Sound_t* sound, DoomRPG_t* doomRpg)
 	//printf("Music volume is: %d\n", Mix_VolumeMusic(-1));
 	//printf("Sound volume is: %d\n", Mix_Volume(-1, -1));
 
-	// Allowed range of synth.gain is 0.0 to 10.0
-	fluid_settings_setnum(fluidSynth.settings, "synth.gain", 1.0 * ((sound->volume * MIX_MAX_VOLUME) / 100) / 128.0);
+	Music_SetVolume(sound->volume);
 
 #if INIT_ALLSOUNDS
 	sound->audioFiles = SDL_malloc(sizeof(AudioFile_t) * MAX_AUDIOFILES);
+	if (sound->audioFiles == NULL) {
+		return NULL;
+	}
+	SDL_memset(sound->audioFiles, 0, sizeof(AudioFile_t) * MAX_AUDIOFILES);
 
 	for (i = 0; i < MAX_AUDIOFILES; i++)
 	{
@@ -82,28 +85,23 @@ Sound_t* Sound_init(Sound_t* sound, DoomRPG_t* doomRpg)
 		if ((i == 0) || (i == 1) || (i == 3)) { // Midi Files
 			snprintf(fileName, sizeof(fileName), "%03d.mid", soundTable[i]);
 
-			fdata = readZipFileEntry(fileName, &zipFile, &fSize);
-			//rw = SDL_RWFromMem(fdata, fSize);
-			//if (!rw) {
-			//	DoomRPG_Error("Error with SDL_RWFromMem: %s\n", SDL_GetError());
-			//}
-			//sound->audioFiles[i].ptr = Mix_LoadMUS_RW(rw, SDL_TRUE);
-
-			sound->audioFiles[i].ptr = (fluid_player_t*)new_fluid_player(fluidSynth.synth);
-			fluid_player_add_mem((fluid_player_t*)sound->audioFiles[i].ptr, fdata, fSize);
-
-			SDL_free(fdata);
+			fdata = readZipFileEntryOptional(fileName, &zipFile, &fSize);
+			if (fdata != NULL) {
+				sound->audioFiles[i].ptr = Music_LoadFromMemory(fdata, fSize);
+				SDL_free(fdata);
+			}
 		}
 		else {
 			snprintf(fileName, sizeof(fileName), "%03d.wav", soundTable[i]);
 
-			fdata = readZipFileEntry(fileName, &zipFile, &fSize);
-			rw = SDL_RWFromMem(fdata, fSize);
-			if (!rw) {
-				DoomRPG_Error("Error with SDL_RWFromMem: %s\n", SDL_GetError());
+			fdata = readZipFileEntryOptional(fileName, &zipFile, &fSize);
+			if (fdata != NULL) {
+				rw = SDL_RWFromMem(fdata, fSize);
+				if (rw != NULL) {
+					sound->audioFiles[i].ptr = Mix_LoadWAV_RW(rw, SDL_TRUE);
+				}
+				SDL_free(fdata);
 			}
-			sound->audioFiles[i].ptr = Mix_LoadWAV_RW(rw, SDL_TRUE);
-			SDL_free(fdata);
 		}
 	}
 #endif
@@ -116,16 +114,19 @@ void Sound_free(Sound_t* sound, boolean freePtr)
 	Sound_freeSounds(sound);
 
 #if INIT_ALLSOUNDS
-	for (int i = 0; i < MAX_AUDIOFILES; i++) {
-		if ((i == 0) || (i == 1) || (i == 3)) { // Midi Files
-			//Mix_FreeMusic((Mix_Music*)sound->audioFiles[i].ptr);
-			delete_fluid_player((fluid_player_t*)sound->audioFiles[i].ptr);
+	if (sound->audioFiles != NULL) {
+		for (int i = 0; i < MAX_AUDIOFILES; i++) {
+			if ((i == 0) || (i == 1) || (i == 3)) { // Midi Files
+				Music_Free((Music_t*)sound->audioFiles[i].ptr);
+			}
+			else {
+				if (sound->audioFiles[i].ptr != NULL) {
+					Mix_FreeChunk((Mix_Chunk*)sound->audioFiles[i].ptr);
+				}
+			}
 		}
-		else {
-			Mix_FreeChunk((Mix_Chunk*)sound->audioFiles[i].ptr);
-		}
+		SDL_free(sound->audioFiles);
 	}
-	SDL_free(sound->audioFiles);
 #endif
 
 	if (freePtr) {
@@ -138,14 +139,8 @@ void Sound_stopSounds(Sound_t* sound)
 	int chan = 0;
 	do {
 		if (sound->soundChannel[chan].flags & SND_FLG_ISMUSIC) {
-			/*if (Mix_PlayingMusic()) {
-				Mix_HaltMusic();
-				sound->soundChannel[chan].flags = 0;
-			}*/
-
-			if (fluid_player_get_status(sound->soundChannel[chan].mediaAudioMusic) == FLUID_PLAYER_PLAYING) {
-				fluid_player_stop(sound->soundChannel[chan].mediaAudioMusic);
-				fluid_player_seek(sound->soundChannel[chan].mediaAudioMusic, 0);
+			if (sound->soundChannel[chan].mediaAudioMusic != NULL) {
+				Music_Stop(sound->soundChannel[chan].mediaAudioMusic);
 				sound->soundChannel[chan].flags = 0;
 			}
 		}
@@ -183,15 +178,12 @@ void Sound_freeSound(Sound_t* sound, int chan)
 	}*/
 
 	if (sChannel->mediaAudioMusic) {
-		if (fluid_player_get_status(sChannel->mediaAudioMusic) == FLUID_PLAYER_PLAYING) {
-			fluid_player_stop(sChannel->mediaAudioMusic);
-			fluid_player_seek(sChannel->mediaAudioMusic, 0);
-		}
+		Music_Stop(sChannel->mediaAudioMusic);
 	}
 
 	if (sChannel->mediaAudioMusic) {
 #if !INIT_ALLSOUNDS
-		Mix_FreeMusic(sChannel->mediaAudioMusic);
+		Music_Free(sChannel->mediaAudioMusic);
 #endif
 	}
 
@@ -256,6 +248,15 @@ void Sound_loadSound(Sound_t* sound, int chan, short resourceID)
 	if (id == -1) {
 		return;
 	}
+	if (sound->audioFiles == NULL || sound->audioFiles[id].ptr == NULL) {
+		/* A missing asset must not leave the previous chunk queued on this
+		 * channel; clear it so Sound_playSound simply plays nothing. */
+		if (sound->soundChannel[chan].mediaAudioSound != NULL ||
+			sound->soundChannel[chan].mediaAudioMusic != NULL) {
+			Sound_freeSound(sound, chan);
+		}
+		return;
+	}
 #endif
 
 	sChannel = &sound->soundChannel[chan];
@@ -268,19 +269,14 @@ void Sound_loadSound(Sound_t* sound, int chan, short resourceID)
 		}
 
 #if INIT_ALLSOUNDS
-		//sChannel->mediaAudioMusic = (Mix_Music*)sound->audioFiles[id].ptr;
-		sChannel->mediaAudioMusic = (fluid_player_t*)sound->audioFiles[id].ptr;
+		sChannel->mediaAudioMusic = (Music_t*)sound->audioFiles[id].ptr;
 #else
 		snprintf(fileName, sizeof(fileName), "%03d.mid", resourceID);
-		fdata = readZipFileEntry(fileName, &zipFile, &fSize);
-
-		rw = SDL_RWFromMem(fdata, fSize);
-		if (!rw) {
-			DoomRPG_Error("Error with SDL_RWFromMem: %s\n", SDL_GetError());
+		fdata = readZipFileEntryOptional(fileName, &zipFile, &fSize);
+		if (fdata != NULL) {
+			sChannel->mediaAudioMusic = Music_LoadFromMemory(fdata, fSize);
+			SDL_free(fdata);
 		}
-
-		sChannel->mediaAudioMusic = Mix_LoadMUS_RW(rw, SDL_TRUE);
-		SDL_free(fdata);
 #endif
 	}
 	else {
@@ -293,14 +289,14 @@ void Sound_loadSound(Sound_t* sound, int chan, short resourceID)
 		sChannel->mediaAudioSound = (Mix_Chunk*) sound->audioFiles[id].ptr;
 #else
 		snprintf(fileName, sizeof(fileName), "%03d.wav", resourceID);
-		fdata = readZipFileEntry(fileName, &zipFile, &fSize);
-
-		rw = SDL_RWFromMem(fdata, fSize);
-		if (!rw) {
-			DoomRPG_Error("Error with SDL_RWFromMem: %s\n", SDL_GetError());
+		fdata = readZipFileEntryOptional(fileName, &zipFile, &fSize);
+		if (fdata != NULL) {
+			rw = SDL_RWFromMem(fdata, fSize);
+			if (rw != NULL) {
+				sChannel->mediaAudioSound = Mix_LoadWAV_RW(rw, SDL_TRUE);
+			}
+			SDL_free(fdata);
 		}
-		sChannel->mediaAudioSound = Mix_LoadWAV_RW(rw, SDL_TRUE);
-		SDL_free(fdata);
 #endif
 	}
 
@@ -313,12 +309,12 @@ void Sound_readySound(Sound_t* sound, int chan)
 	sChannel = &sound->soundChannel[chan];
 
 	if (sChannel->flags & SND_FLG_ISMUSIC) {
-		//Mix_VolumeMusic((sound->volume * MIX_MAX_VOLUME) / 100);
-		// Allowed range of synth.gain is 0.0 to 10.0
-		fluid_settings_setnum(fluidSynth.settings, "synth.gain", 1.0 * ((sound->volume * MIX_MAX_VOLUME) / 100) / 128.0);
+		Music_SetVolume(sound->volume);
 	}
 	else {
-		Mix_VolumeChunk(sound->soundChannel[chan].mediaAudioSound, (sound->volume * MIX_MAX_VOLUME) / 100);
+		if (sChannel->mediaAudioSound != NULL) {
+			Mix_VolumeChunk(sChannel->mediaAudioSound, (sound->volume * MIX_MAX_VOLUME) / 100);
+		}
 	}
 }
 
@@ -368,13 +364,15 @@ void Sound_playSound(Sound_t* sound, int resourceID, byte flags, int priority)
 					
 					sound->priority = priority;
 					if (flags & SND_FLG_ISMUSIC) {
-						//Mix_PlayMusic(sound->soundChannel[sound->channel].mediaAudioMusic, (flags & SND_FLG_LOOP) ? -1 : 0);
-						fluid_player_set_loop(sound->soundChannel[sound->channel].mediaAudioMusic, (flags & SND_FLG_LOOP) ? -1 : 0);
-						fluid_player_play(sound->soundChannel[sound->channel].mediaAudioMusic);
-
+						if (sound->soundChannel[sound->channel].mediaAudioMusic != NULL) {
+							Music_Play(sound->soundChannel[sound->channel].mediaAudioMusic,
+								(flags & SND_FLG_LOOP) ? 1 : 0);
+						}
 					}
 					else {
-						Mix_PlayChannel(sound->channel, sound->soundChannel[sound->channel].mediaAudioSound, (flags & SND_FLG_LOOP) ? -1 : 0);
+						if (sound->soundChannel[sound->channel].mediaAudioSound != NULL) {
+							Mix_PlayChannel(sound->channel, sound->soundChannel[sound->channel].mediaAudioSound, (flags & SND_FLG_LOOP) ? -1 : 0);
+						}
 					}
 
 					sound->nextplay++;
@@ -392,7 +390,7 @@ void Sound_freeSounds(Sound_t* sound)
 	} while (++chan < (MAX_SOUNDCHANNELS + 1));
 }
 
-int Sound_getFromResourceID(resourceID)
+int Sound_getFromResourceID(int resourceID)
 {
 	for (int i = 0; i < MAX_AUDIOFILES; i++) {
 		if (soundTable[i] == resourceID) {
@@ -408,17 +406,10 @@ void Sound_updateVolume(Sound_t* sound)
 	int chan = 0;
 	do {
 		if (sound->soundChannel[chan].flags & SND_FLG_ISMUSIC) {
-			/*if (Mix_PlayingMusic()) {
-				Mix_VolumeMusic((sound->volume * MIX_MAX_VOLUME) / 100);
-			}*/
-
-			if (fluid_player_get_status(sound->soundChannel[chan].mediaAudioMusic) == FLUID_PLAYER_PLAYING) {
-				// Allowed range of synth.gain is 0.0 to 10.0
-				fluid_settings_setnum(fluidSynth.settings, "synth.gain", 1.0 * ((sound->volume * MIX_MAX_VOLUME) / 100) / 128.0);
-			}
+			Music_SetVolume(sound->volume);
 		}
 		else {
-			if (Mix_Playing(chan)) {
+			if (Mix_Playing(chan) && sound->soundChannel[chan].mediaAudioSound != NULL) {
 				Mix_VolumeChunk(sound->soundChannel[chan].mediaAudioSound, (sound->volume * MIX_MAX_VOLUME) / 100);
 			}
 		}

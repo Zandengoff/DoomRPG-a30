@@ -4,15 +4,24 @@
 #include <SDL.h>
 #include <SDL_mixer.h>
 #include <stdio.h>
-#include <fluidsynth.h>
 
 #include "DoomRPG.h"
 #include "Game.h"
+#include "Music.h"
 #include "SDL_Video.h"
+
+#ifdef MIYOO_A30
+#include "a30/a30_platform.h"
+#include "a30/a30_video.h"
+#else
+#include <fluidsynth.h>
+#endif
 
 SDLVideo_t sdlVideo;
 SDLController_t sdlController;
+#ifndef MIYOO_A30
 FluidSynth_t fluidSynth;
+#endif
 
 SDLVidModes_t sdlVideoModes[14] =
 {
@@ -46,10 +55,31 @@ void SDL_InitVideo(void)
 	sdlVideo.integerScaling = true;
 	sdlVideo.resolutionIndex = 8;
 	sdlVideo.displaySoftKeys = true;
+	sdlVideo.bilinearFilter = false;
 
 	Game_loadConfig(NULL);
 
+#ifdef MIYOO_A30
+	/* The panel and the present path are fixed: 320x240 game picture turned
+	 * 2x onto the 480x640 portrait panel.  Ignore desktop video settings. */
+	sdlVideo.fullScreen = true;
+	sdlVideo.vSync = false;
+	sdlVideo.integerScaling = true;
+	sdlVideo.resolutionIndex = 8;
+	/* displaySoftKeys stays as loaded from Config. */
+#endif
+
 	SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
+#ifdef MIYOO_A30
+    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_JOYSTICK) < 0) {
+        DoomRPG_Error("Could not initialize SDL: %s", SDL_GetError());
+    }
+
+	if (!A30_VideoInit()) {
+		DoomRPG_Error("Could not initialize the Miyoo A30 display: %s", SDL_GetError());
+	}
+	return;
+#else
     if (SDL_Init(SDL_INIT_EVERYTHING) < 0) {
         DoomRPG_Error("Could not initialize SDL: %s", SDL_GetError());
     }
@@ -150,11 +180,16 @@ void SDL_InitVideo(void)
 			}
 		}
 	}
+#endif /* !MIYOO_A30 */
 }
 
 void SDL_Close(void)
 {
 	printf("SDL_Close\n");
+#ifdef MIYOO_A30
+	A30_VideoShutdown();
+	SDL_Quit();
+#else
 	//Close game controller or joystick with haptics
 	if (sdlController.gGameController) {
 		SDL_GameControllerClose(sdlController.gGameController);
@@ -182,6 +217,7 @@ void SDL_Close(void)
 
     //Quit SDL subsystems
     SDL_Quit();
+#endif
 }
 
 SDLVideo_t* SDL_GetVideo(void)
@@ -249,6 +285,33 @@ void SDL_InitAudio(void)
 {
 	printf("SDL_InitAudio\n");
 
+#ifdef MIYOO_A30
+	{
+		/* The A30 card may not accept every rate; open at the first one that
+		 * works and let SDL_mixer convert the 8 kHz WAV effects. */
+		static const int rates[] = { 44100, 48000, 32000, 22050 };
+		int i;
+		int opened = 0;
+
+		for (i = 0; i < (int)(sizeof(rates) / sizeof(rates[0])); i++) {
+			if (Mix_OpenAudio(rates[i], MIX_DEFAULT_FORMAT, 2, 2048) == 0) {
+				int freq = 0;
+				Uint16 fmt = 0;
+				int ch = 0;
+				Mix_QuerySpec(&freq, &fmt, &ch);
+				A30_Log("A30: audio %d Hz, format 0x%x, %d channels\n", freq, fmt, ch);
+				opened = 1;
+				break;
+			}
+			A30_Log("A30: Mix_OpenAudio(%d): %s\n", rates[i], Mix_GetError());
+		}
+		if (!opened) {
+			A30_Log("A30: audio disabled (no usable output)\n");
+			return;
+		}
+	}
+	Music_Init();
+#else
 	fluidSynth.settings = NULL;
 	fluidSynth.synth = NULL;
 	fluidSynth.adriver = NULL;
@@ -281,14 +344,19 @@ void SDL_InitAudio(void)
 	if (Mix_OpenAudio(44100, MIX_DEFAULT_FORMAT, 2, 2048) < 0) {
 		DoomRPG_Error("Could not initialize SDL Mixer: %s", Mix_GetError());
 	}
+	Music_Init();
+#endif
 }
 
 void SDL_CloseAudio(void) {
-
+	Music_Shutdown();
+#ifndef MIYOO_A30
 	delete_fluid_audio_driver(fluidSynth.adriver);
 	delete_fluid_synth(fluidSynth.synth);
 	delete_fluid_settings(fluidSynth.settings);
+#endif
 
+	Mix_CloseAudio();
 	Mix_Quit();
 }
 

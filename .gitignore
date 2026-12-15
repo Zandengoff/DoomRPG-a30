@@ -1,0 +1,42 @@
+# Build and install outputs
+build/
+dist/
+/cmake-build-*/
+CMakeFiles/
+CMakeCache.txt
+*.o
+*.a
+*.so
+*.exe
+*.stripped
+compile_commands.json
+
+# Releases and archives
+*.zip
+
+# Game data and soundfonts (never commit these)
+gm.sf2
+*.sf2
+DoomRPG.jar
+DoomRPG.zip
+*.bar
+
+# Runtime saves and logs
+data/
+Config
+Player
+Player2
+World
+*.sav
+*.log
+
+# Python
+__pycache__/
+*.pyc
+venv/
+
+# Editors, OS and local tooling
+.idea/
+.vscode/
+.DS_Store
+/.cache/

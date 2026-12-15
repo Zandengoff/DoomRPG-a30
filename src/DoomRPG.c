@@ -2,6 +2,7 @@
 //Using SDL and standard IO
 #include <SDL.h>
 #include <stdio.h>
+#include <stdlib.h>
 
 #include "Z_Zone.h"
 #include "DoomRPG.h"
@@ -19,12 +20,41 @@
 #include "SDL_Video.h"
 #include "Z_Zip.h"
 
+#ifdef MIYOO_A30
+#include <unistd.h>
+#include "a30/a30_overlay.h"
+#include "a30/a30_platform.h"
+#include "a30/a30_video.h"
+#endif
+
 
 DoomRPG_t* doomRpg = NULL;
 
-keyMapping_t keyMapping[12];
-keyMapping_t keyMappingTemp[12];
-keyMapping_t keyMappingDefault[12] = {
+keyMapping_t keyMapping[KEYBIND_ACTION_COUNT];
+keyMapping_t keyMappingTemp[KEYBIND_ACTION_COUNT];
+#ifdef MIYOO_A30
+/* The A30's pad arrives as SDL keyboard events (see a30_input.c):
+ *   D-pad/stick -> arrows, A -> Space, B -> LCTRL, X -> LSHIFT, Y -> LALT,
+ *   L2 -> E (default number pad), R2 -> T, L1 -> TAB,
+ *   R1 -> BACKSPACE, START -> RETURN, SELECT -> RCTRL, MENU -> ESCAPE.
+ * The MENU/HOME key exits the game (handled in Main.c), so it is not bound. */
+keyMapping_t keyMappingDefault[KEYBIND_ACTION_COUNT] = {
+	{AVK_UP | AVK_MENU_UP,				{SDL_SCANCODE_UP,-1,-1,-1,-1,-1,-1,-1,-1,-1}},			// Move forward
+	{AVK_DOWN | AVK_MENU_DOWN,			{SDL_SCANCODE_DOWN,-1,-1,-1,-1,-1,-1,-1,-1,-1}},		// Move backward
+	{AVK_LEFT | AVK_MENU_PAGE_UP,		{SDL_SCANCODE_LEFT,-1,-1,-1,-1,-1,-1,-1,-1,-1}},		// Turn left/page up
+	{AVK_RIGHT | AVK_MENU_PAGE_DOWN,	{SDL_SCANCODE_RIGHT,-1,-1,-1,-1,-1,-1,-1,-1,-1}},		// Turn right/page down
+	{AVK_MOVELEFT,						{SDL_SCANCODE_TAB,-1,-1,-1,-1,-1,-1,-1,-1,-1}},			// Strafe left (L1)
+	{AVK_MOVERIGHT,						{SDL_SCANCODE_BACKSPACE,-1,-1,-1,-1,-1,-1,-1,-1,-1}},	// Strafe right (R1)
+	{AVK_NEXTWEAPON,					{SDL_SCANCODE_LSHIFT,-1,-1,-1,-1,-1,-1,-1,-1,-1}},		// Next weapon (X)
+	{AVK_PREVWEAPON,					{SDL_SCANCODE_LALT,-1,-1,-1,-1,-1,-1,-1,-1,-1}},			// Prev weapon (Y)
+	{AVK_SELECT | AVK_MENU_SELECT,		{SDL_SCANCODE_SPACE,-1,-1,-1,-1,-1,-1,-1,-1,-1}},		// Use/attack/select (A)
+	{AVK_PASSTURN,						{SDL_SCANCODE_T,-1,-1,-1,-1,-1,-1,-1,-1,-1}},			// Pass turn (R2)
+	{AVK_AUTOMAP,						{SDL_SCANCODE_RCTRL,-1,-1,-1,-1,-1,-1,-1,-1,-1}},		// Automap (SELECT)
+	{AVK_MENUOPEN | AVK_MENU_OPEN,		{SDL_SCANCODE_RETURN,-1,-1,-1,-1,-1,-1,-1,-1,-1}},		// Open menu/back (START)
+	{0,									{SDL_SCANCODE_E,-1,-1,-1,-1,-1,-1,-1,-1,-1}}			// Number pad (L2)
+};
+#else
+keyMapping_t keyMappingDefault[KEYBIND_ACTION_COUNT] = {
 	{AVK_UP | AVK_MENU_UP,				{SDL_SCANCODE_UP,-1,-1,-1,-1,-1,-1,-1,-1,-1}},	// Move forward
 	{AVK_DOWN | AVK_MENU_DOWN,			{SDL_SCANCODE_DOWN,-1,-1,-1,-1,-1,-1,-1,-1,-1}},	// Move backward
 	{AVK_LEFT | AVK_MENU_PAGE_UP,		{SDL_SCANCODE_LEFT,-1,-1,-1,-1,-1,-1,-1,-1,-1}},	// Turn left/page up
@@ -36,8 +66,10 @@ keyMapping_t keyMappingDefault[12] = {
 	{AVK_SELECT | AVK_MENU_SELECT,		{SDL_SCANCODE_RETURN,-1,-1,-1,-1,-1,-1,-1,-1,-1}},// Attack/Talk/Use
 	{AVK_PASSTURN,						{SDL_SCANCODE_C,-1,-1,-1,-1,-1,-1,-1,-1,-1}},		// Pass Turn
 	{AVK_AUTOMAP,						{SDL_SCANCODE_TAB,-1,-1,-1,-1,-1,-1,-1,-1,-1}},	// Automap
-	{AVK_MENUOPEN | AVK_MENU_OPEN,		{SDL_SCANCODE_ESCAPE,-1,-1,-1,-1,-1,-1,-1,-1,-1}}	// Open menu/back
+	{AVK_MENUOPEN | AVK_MENU_OPEN,		{SDL_SCANCODE_ESCAPE,-1,-1,-1,-1,-1,-1,-1,-1,-1}},	// Open menu/back
+	{0,									{-1,-1,-1,-1,-1,-1,-1,-1,-1,-1}}					// Number pad (A30 only)
 };
+#endif
 
 #include <stdarg.h> //va_list|va_start|va_end
 
@@ -51,6 +83,11 @@ void DoomRPG_Error(const char* fmt, ...) // 0x1C648
 
 	printf("%s", errMsg);
 
+#ifdef MIYOO_A30
+	A30_ShowError("DOOM RPG ERROR", errMsg);
+	closeZipFile(&zipFile);
+	_exit(1);
+#else
 	const SDL_MessageBoxButtonData buttons[] = {
 		{ /* .flags, .buttonid, .text */        0, 0, "Ok" },
 	};
@@ -79,6 +116,7 @@ void DoomRPG_Error(const char* fmt, ...) // 0x1C648
 	};
 	
 	SDL_ShowMessageBox(&messageboxdata, NULL);
+#endif
 	closeZipFile(&zipFile);
 	DoomRPG_FreeAppData(doomRpg);
 	SDL_CloseAudio();
@@ -167,6 +205,23 @@ int DoomRPG_freeMemory(void) { // 0x1EBFC
 	return Z_FreeMemory();
 }
 
+#ifdef MIYOO_A30
+/* 1 when keycode is bound to any action. */
+static int Key_isBound(int keycode)
+{
+	int i, j;
+
+	for (i = 0; i < KEYBIND_ACTION_COUNT; i++) {
+		for (j = 0; j < KEYBINDS_MAX; j++) {
+			if (keyMapping[i].keyBinds[j] == keycode) {
+				return 1;
+			}
+		}
+	}
+	return 0;
+}
+#endif
+
 // New Function
 int DoomRPG_getEventKey(int mouse_Button, const Uint8* state) {
 
@@ -217,10 +272,12 @@ int DoomRPG_getEventKey(int mouse_Button, const Uint8* state) {
 			key |= AVK_MENU_OPEN;
 		}
 
-		// Menu select
+#ifndef MIYOO_A30
+		// Menu select (on the A30 START opens/backs out of menus instead)
 		if (state[SDL_SCANCODE_RETURN]) {
 			key |= AVK_MENU_SELECT;
 		}
+#endif
 
 		// Menu up
 		if (state[SDL_SCANCODE_UP]) {
@@ -241,6 +298,19 @@ int DoomRPG_getEventKey(int mouse_Button, const Uint8* state) {
 		if (state[SDL_SCANCODE_RIGHT]) {
 			key |= AVK_MENU_PAGE_DOWN;
 		}
+
+#ifdef MIYOO_A30
+		/* B is not an action button: it only backs out of the menus (the
+		 * number-pad overlay handles it separately).  While it is unbound it
+		 * is reserved for that; if the user rebinds it, the binding wins. */
+		if (doomRpg != NULL && doomRpg->doomCanvas != NULL &&
+			doomRpg->doomCanvas->state == ST_MENU &&
+			(doomRpg->menuSystem == NULL || !doomRpg->menuSystem->setBind) &&
+			state[SDL_SCANCODE_LCTRL] &&
+			!Key_isBound(SDL_SCANCODE_LCTRL)) {
+			key |= AVK_MENU_OPEN;
+		}
+#endif
 
 		if (key) {
 			return key;
@@ -306,8 +376,11 @@ int DoomRPG_getEventKey(int mouse_Button, const Uint8* state) {
 		if (sdlController.gGameController) {
 			buttomID = SDL_GameControllerGetButtonID();
 		}
-		else {
+		else if (sdlController.gJoystick) {
 			buttomID = SDL_JoystickGetButtonID();
+		}
+		else {
+			buttomID = CONTROLLER_BUTTON_INVALID;
 		}
 
 		if (buttomID != -1) {
@@ -400,7 +473,7 @@ static void setBind(int* keyBinds, int keycode)
 {
 	int i;
 
-	// Examina si existe anteriormente, si es así, se desvinculará de la lista
+	// Examina si existe anteriormente, si es asï¿½, se desvincularï¿½ de la lista
 	// Examines whether it exists previously, if so, it will be unbind from the list
 	for (i = 0; i < KEYBINDS_MAX; i++) {
 		if (keyBinds[i] == keycode) {
@@ -447,9 +520,13 @@ void DoomRPG_setBind(DoomRPG_t* doomrpg, int mouse_Button, const Uint8* state) {
 
 	// GameController/Joystick
 	{
+		buttomID = -1;
 		for (i = 0; i < SDL_NumJoysticks(); ++i) {
 			if (SDL_IsGameController(i))
 			{
+				if (sdlController.gGameController == NULL) {
+					continue;
+				}
 				buttomID = SDL_GameControllerGetButtonID();
 				if (buttomID != -1) {
 					break;
@@ -457,6 +534,9 @@ void DoomRPG_setBind(DoomRPG_t* doomrpg, int mouse_Button, const Uint8* state) {
 			}
 			else
 			{
+				if (sdlController.gJoystick == NULL) {
+					continue;
+				}
 				buttomID = SDL_JoystickGetButtonID();
 				if (buttomID != -1) {
 					break;
@@ -960,7 +1040,13 @@ void DoomRPG_setColor(DoomRPG_t* doomrpg, int color)
 
 void DoomRPG_flushGraphics(DoomRPG_t* doomrpg)
 {
+#ifdef MIYOO_A30
+	(void)doomrpg;
+	A30_OverlayDraw();
+	A30_Present();
+#else
 	SDL_RenderPresent(sdlVideo.renderer);
+#endif
 }
 
 void DoomRPG_clearGraphics(DoomRPG_t* doomrpg)

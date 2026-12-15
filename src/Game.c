@@ -22,6 +22,8 @@
 // #define CONFIG_VERSION 22 // Original Brew Version
 
 #define CONFIG_VERSION 23 // New
+#define WORLD_MAGIC 0x574C4421 /* 'WLD!' */
+#define WORLD_VERSION 1
 
 int Game_getResourceMapID(Game_t* game, char* mapName)
 {
@@ -726,23 +728,33 @@ void Game_loadConfig(Game_t* game)
 
 			// New
 			boolData = File_readByte(rw);
+#ifndef MIYOO_A30
 			sdlVideo.fullScreen = boolData != 0 ? true : false;
+#endif
 
 			// New
 			boolData = File_readByte(rw);
+#ifndef MIYOO_A30
 			sdlVideo.vSync = boolData != 0 ? true : false;
+#endif
 
 			// New
 			boolData = File_readByte(rw);
+#ifndef MIYOO_A30
 			sdlVideo.integerScaling = boolData != 0 ? true : false;
+#endif
 
 			// New
 			boolData = File_readByte(rw);
+			/* The softkey overlay is usable on every target, including the
+			 * fixed-panel A30, so restore it from Config everywhere. */
 			sdlVideo.displaySoftKeys = boolData != 0 ? true : false;
 			
 			// New
 			intData = File_readInt(rw);
+#ifndef MIYOO_A30
 			sdlVideo.resolutionIndex = intData;
+#endif
 
 			// New
 			intData = File_readInt(rw);
@@ -777,14 +789,84 @@ void Game_loadConfig(Game_t* game)
 			}
 
 			// New
-			if (game) {
-				for (int i = 0; i < 12; i++) {
-					for (int j = 0; j < KEYBINDS_MAX; j++) {
-						keyMapping[i].keyBinds[j] = File_readInt(rw);
+			for (int i = 0; i < 12; i++) {
+				for (int j = 0; j < KEYBINDS_MAX; j++) {
+					int key = File_readInt(rw);
+					if (game) {
+						keyMapping[i].keyBinds[j] = key;
 					}
+				}
+			}
+			if (game) {
+				SDL_memcpy(keyMappingTemp, keyMapping, sizeof(keyMapping));
+			}
+
+			// New (A30): optional bilinear filter flag.  Older Config files
+			// end after the key bindings, so a missing byte means "off".
+			{
+				byte bilinear = 0;
+				if (SDL_RWread(rw, &bilinear, sizeof(byte), 1) == 1) {
+					sdlVideo.bilinearFilter = bilinear != 0;
+				}
+				else {
+					sdlVideo.bilinearFilter = false;
+				}
+			}
+
+#ifdef MIYOO_A30
+			// New (A30): option key bindings for the number-pad overlay.
+			// Missing on older Config files, which leaves the L1 default.
+			if (game) {
+				for (int j = 0; j < KEYBINDS_MAX; j++) {
+					int raw;
+					if (SDL_RWread(rw, &raw, sizeof(int), 1) != 1) {
+						break;
+					}
+					keyMapping[KEYBIND_NUMPAD].keyBinds[j] = (int)SDL_SwapLE32(raw);
 				}
 				SDL_memcpy(keyMappingTemp, keyMapping, sizeof(keyMapping));
 			}
+#endif
+
+			/* New: in-game rumble intensity.  Older Config files end here,
+			 * so default to Medium. */
+			if (game) {
+				byte intensity = VIBRATE_MEDIUM;
+				byte stored;
+				if (SDL_RWread(rw, &stored, sizeof(byte), 1) == 1 && stored <= VIBRATE_STRONG) {
+					intensity = stored;
+				}
+				DoomCanvas_setVibrateIntensity(game->doomRpg->doomCanvas, intensity);
+			}
+
+#ifdef MIYOO_A30
+			/* Config files written before the A/B/START remap store the old
+			 * defaults (B = menu/back, START = action).  Migrate just those
+			 * two bindings when they are untouched so existing installs get
+			 * the new layout without losing custom binds. */
+			if (game) {
+				static const int oldSelect[KEYBINDS_MAX] = {
+					SDL_SCANCODE_SPACE, SDL_SCANCODE_RETURN,
+					-1, -1, -1, -1, -1, -1, -1, -1
+				};
+				static const int prevSelect[KEYBINDS_MAX] = {
+					SDL_SCANCODE_SPACE, SDL_SCANCODE_LCTRL,
+					-1, -1, -1, -1, -1, -1, -1, -1
+				};
+				static const int oldMenuOpen[KEYBINDS_MAX] = {
+					SDL_SCANCODE_LCTRL,
+					-1, -1, -1, -1, -1, -1, -1, -1, -1
+				};
+				if (SDL_memcmp(keyMapping[8].keyBinds, oldSelect, sizeof(oldSelect)) == 0 ||
+					SDL_memcmp(keyMapping[8].keyBinds, prevSelect, sizeof(prevSelect)) == 0) {
+					SDL_memcpy(keyMapping[8].keyBinds, keyMappingDefault[8].keyBinds, sizeof(keyMapping[8].keyBinds));
+				}
+				if (SDL_memcmp(keyMapping[11].keyBinds, oldMenuOpen, sizeof(oldMenuOpen)) == 0) {
+					SDL_memcpy(keyMapping[11].keyBinds, keyMappingDefault[11].keyBinds, sizeof(keyMapping[11].keyBinds));
+				}
+				SDL_memcpy(keyMappingTemp, keyMapping, sizeof(keyMapping));
+			}
+#endif
 
 		}
 		else {
@@ -825,6 +907,7 @@ void Game_loadMapEntities(Game_t* game)
 	game->doomRpg->combat->kronosTeleporterDest = false;
 
 	printf("loadMapEntities: Loading entities...\n");
+	printf("loadMapEntities: map=%d\n", game->doomRpg->render->loadMapID);
 
 	game->numEntities = 0;
 
@@ -968,6 +1051,12 @@ void Game_loadPlayerState(Game_t* game, char* fileName)
 	if (rw) {
 		printf("loadPlayerState storeName:%s\n", fileName);
 		len = File_readShort(rw);
+		if (len < 0) {
+			len = 0;
+		}
+		if (len > (short)sizeof(game->fileMapName) - 1) {
+			len = (short)sizeof(game->fileMapName) - 1;
+		}
 		SDL_memset(game->fileMapName, 0, sizeof(game->fileMapName));
 		SDL_RWread(rw, &game->fileMapName, len, 1);
 
@@ -982,6 +1071,10 @@ void Game_loadPlayerState(Game_t* game, char* fileName)
 		data = File_readInt(rw);
 		game->doomRpg->doomCanvas->viewAngle = data;
 		game->doomRpg->doomCanvas->destAngle = data;
+
+		printf("loadPlayerState %s: map='%s' pos=%d,%d,%d\n", fileName,
+			game->fileMapName, game->doomRpg->doomCanvas->viewX,
+			game->doomRpg->doomCanvas->viewY, game->doomRpg->doomCanvas->viewAngle);
 
 		data = File_readInt(rw);
 		game->doomRpg->player->ce.param1 = data;
@@ -1057,11 +1150,17 @@ void Game_loadPlayerState(Game_t* game, char* fileName)
 		}
 
 		len = File_readShort(rw);
+		if (len < 0) {
+			len = 0;
+		}
+		if (len > (short)sizeof(game->doomRpg->player->NotebookString) - 1) {
+			len = (short)sizeof(game->doomRpg->player->NotebookString) - 1;
+		}
 		SDL_memset(game->doomRpg->player->NotebookString, 0, sizeof(game->doomRpg->player->NotebookString));
 		SDL_RWread(rw, &game->doomRpg->player->NotebookString, len, 1);
-	}
 
-	SDL_RWclose(rw);
+		SDL_RWclose(rw);
+	}
 }
 
 void Game_loadState(Game_t* game, int i)
@@ -1070,7 +1169,7 @@ void Game_loadState(Game_t* game, int i)
 
 	doomCanvas = game->doomRpg->doomCanvas;
 
-	//printf("load %s\event", (codeId == 1) ? "Player2" : "Player");
+	printf("Game_loadState: type %d\n", i);
 	Game_loadPlayerState(game, (i == 1) ? "Player2" : "Player");
 
 	game->activeLoadType = i;
@@ -1093,6 +1192,176 @@ void Game_loadState(Game_t* game, int i)
 	game->isLoaded = true;
 }
 
+/* Resolve a sprite index stored in an entity's low 16 bits.  The game keeps
+ * map sprites, custom sprites and drop sprites in one allocation:
+ *   [0, numMapSprites)                       map sprites
+ *   [numMapSprites, +MAX_CUSTOM_SPRITES)     custom sprites
+ *   [firstDropSprite, +MAX_DROP_SPRITES)     drop sprites
+ * numSprites covers all three.  The old save code only accepted the map
+ * range, so it zeroed the drop entities' references; spawning a drop then
+ * indexed mapSprites[-1] and crashed. */
+static Sprite_t* Game_worldSprite(Render_t* render, int index)
+{
+	if (index < 0 || index >= render->numSprites) {
+		return NULL;
+	}
+	return &render->mapSprites[index];
+}
+
+/* Fixed sprite slot for one of the eight reusable drop entities, or -1 when
+ * the entity is not a drop slot. */
+static int Game_defaultDropSprite(Game_t* game, int entityIndex)
+{
+	if (entityIndex >= game->firstDropIndex &&
+		entityIndex < game->firstDropIndex + MAX_DROP_SPRITES) {
+		return game->doomRpg->render->firstDropSprite + (entityIndex - game->firstDropIndex);
+	}
+	return -1;
+}
+
+/* A monster that the save and scripts consider alive must be rendered alive
+ * and must remain killable.  Scripts can revive a demon that was previously
+ * killed (EV_SHOW); if the sprite still carries the 0x01000000 death-animation
+ * bit and the entity no longer carries the 0x40000 "can be attacked" flag, the
+ * revived demon is drawn as a corpse, blocks the player and cannot die. */
+static void Game_restoreLiveMonster(Entity_t* entity, boolean show)
+{
+	Sprite_t* sprite;
+	int health;
+
+	if (entity == NULL || entity->def == NULL || entity->monster == NULL ||
+		entity->def->eType != 1) {
+		return;
+	}
+	if ((entity->info & 0x20000) != 0) {
+		return; /* a real corpse */
+	}
+
+	health = CombatEntity_getHealth(&entity->monster->ce);
+	if (health <= 0) {
+		if (!show) {
+			return;
+		}
+		CombatEntity_setHealth(&entity->monster->ce, CombatEntity_getMaxHealth(&entity->monster->ce));
+		if (CombatEntity_getHealth(&entity->monster->ce) <= 0) {
+			CombatEntity_setHealth(&entity->monster->ce, 1);
+		}
+	}
+
+	entity->info |= 0x40000;
+
+	sprite = Game_worldSprite(entity->doomRpg->render, (entity->info & 0xffff) - 1);
+	if (sprite != NULL) {
+		if (show) {
+			/* The script is explicitly showing this monster: it must look
+			 * alive, not like the corpse it may have been. */
+			sprite->info &= ~(SPRITE_FLAG_HIDDEN | 0x01000000);
+		}
+		else if ((sprite->info & SPRITE_FLAG_HIDDEN) == 0) {
+			/* A visible live monster may not keep the death animation. */
+			sprite->info &= ~0x01000000;
+		}
+	}
+}
+
+/* Guard against a save written at an awkward moment (mid-attack, mid-death).
+ * Live monsters get their normal rendering/attack state back; linked entities
+ * that cannot be alive are removed from the collision grid. */
+static void Game_normalizeLoadedEntities(Game_t* game)
+{
+	Render_t* render = game->doomRpg->render;
+	int i;
+
+	for (i = 0; i < game->numEntities; i++) {
+		Entity_t* entity = &game->entities[i];
+		Sprite_t* sprite;
+
+		if (entity->monster != NULL) {
+			Game_restoreLiveMonster(entity, false);
+		}
+
+		if ((entity->info & 0x4000000) == 0) {
+			continue;
+		}
+		if (entity->def == NULL) {
+			printf("World: linked entity %d has no definition; unlinking\n", i);
+			Game_unlinkEntity(game, entity);
+			continue;
+		}
+		if ((entity->info & 0x200000) != 0) {
+			continue; /* line entity */
+		}
+		sprite = Game_worldSprite(render, (entity->info & 0xffff) - 1);
+		if (sprite == NULL) {
+			printf("World: linked entity %d has no sprite; unlinking\n", i);
+			Game_unlinkEntity(game, entity);
+			continue;
+		}
+
+		if ((sprite->info & SPRITE_FLAG_HIDDEN) != 0) {
+			if (entity->def->eType == 1 && (entity->info & 0x20000) == 0) {
+				printf("World: unhiding linked monster %d\n", i);
+				sprite->info &= ~(SPRITE_FLAG_HIDDEN | 0x01000000);
+			}
+			else {
+				printf("World: unlinking hidden linked entity %d\n", i);
+				Game_unlinkEntity(game, entity);
+			}
+		}
+	}
+}
+
+/* The "World" file itself is byte-for-byte the desktop format.  The map
+ * identity lives in a sidecar so the PC build (which ignores it) and this
+ * port can share saves. */
+static void Game_writeWorldId(Game_t* game)
+{
+	SDL_RWops* rw = SDL_RWFromFile("World.id", "wb");
+
+	if (rw == NULL) {
+		printf("saveWorldState: cannot write World.id: %s\n", SDL_GetError());
+		return;
+	}
+	File_writeInt(rw, WORLD_MAGIC);
+	File_writeInt(rw, WORLD_VERSION);
+	File_writeInt(rw, game->doomRpg->render->loadMapID);
+	File_writeInt(rw, game->numEntities);
+	File_writeInt(rw, game->doomRpg->render->linesLength);
+	File_writeInt(rw, game->doomRpg->render->numMapSprites);
+	SDL_RWclose(rw);
+}
+
+/* Returns 1 when there is no sidecar (a desktop save) or it matches this map,
+ * 0 when it names a different map. */
+static int Game_checkWorldId(Game_t* game)
+{
+	SDL_RWops* rw = SDL_RWFromFile("World.id", "rb");
+	int ok = 1;
+
+	if (rw == NULL) {
+		return 1;
+	}
+	{
+		int magic = File_readInt(rw);
+		int version = File_readInt(rw);
+		int mapId = File_readInt(rw);
+		int entities = File_readInt(rw);
+		int lines = File_readInt(rw);
+		int sprites = File_readInt(rw);
+
+		ok = (magic == WORLD_MAGIC && version == WORLD_VERSION &&
+			mapId == game->doomRpg->render->loadMapID &&
+			entities == game->numEntities &&
+			lines == game->doomRpg->render->linesLength &&
+			sprites == game->doomRpg->render->numMapSprites);
+		if (!ok) {
+			printf("World.id is from another map; ignoring World\n");
+		}
+	}
+	SDL_RWclose(rw);
+	return ok;
+}
+
 void Game_loadWorldState(Game_t* game)
 {
 	SDL_RWops* rw;
@@ -1100,7 +1369,7 @@ void Game_loadWorldState(Game_t* game)
 	Sprite_t* sprite;
 	Line_t* line;
 	byte bData;
-	int data, data2, i, cnt;
+	int data, data2, i, cnt, index;
 	unsigned int anim, frame;
 	int x, y;
 	short fColor, cColor;
@@ -1112,6 +1381,47 @@ void Game_loadWorldState(Game_t* game)
 	{
 		// Map Entities
 		cnt = File_readInt(rw);
+		if (cnt == WORLD_MAGIC) {
+			int version = File_readInt(rw);
+			int mapId = File_readInt(rw);
+			int hdrEntities = File_readInt(rw);
+			int hdrLines = File_readInt(rw);
+			int hdrSprites = File_readInt(rw);
+
+			printf("loadWorldState header: v%d map=%d entities=%d/%d lines=%d/%d sprites=%d/%d\n",
+				version, mapId, hdrEntities, game->numEntities,
+				hdrLines, game->doomRpg->render->linesLength,
+				hdrSprites, game->doomRpg->render->numMapSprites);
+
+			if (version != WORLD_VERSION ||
+				mapId != game->doomRpg->render->loadMapID ||
+				hdrEntities != game->numEntities ||
+				hdrLines != game->doomRpg->render->linesLength ||
+				hdrSprites != game->doomRpg->render->numMapSprites) {
+				printf("World state is from another map; ignoring World\n");
+				SDL_RWclose(rw);
+				return;
+			}
+			cnt = File_readInt(rw);
+		}
+		else {
+			/* Desktop format: the first int is the entity count.  Our own
+			 * saves carry the map identity in World.id; a PC save has no
+			 * sidecar and is accepted when the entity count matches. */
+			if (!Game_checkWorldId(game)) {
+				SDL_RWclose(rw);
+				return;
+			}
+		}
+
+		if (cnt < 0 ||
+			cnt > (int)(sizeof(game->entities) / sizeof(game->entities[0])) ||
+			cnt != game->numEntities) {
+			printf("World state does not match this map (world entities %d, map entities %d); ignoring World\n",
+				cnt, game->numEntities);
+			SDL_RWclose(rw);
+			return;
+		}
 		for (i = 0; i < cnt; i++) {
 			entity = &game->entities[i];
 			Game_unlinkEntity(game, entity);
@@ -1121,7 +1431,14 @@ void Game_loadWorldState(Game_t* game)
 
 			if ((entity->info & 0xffff) != 0) {
 				if ((entity->info & 0x200000) == 0) {
-					sprite = &game->doomRpg->render->mapSprites[(entity->info & 65535) - 1];
+					index = (entity->info & 65535) - 1;
+					sprite = Game_worldSprite(game->doomRpg->render, index);
+					if (sprite == NULL) {
+						printf("World: bad sprite index %d (%d sprites); ignoring World\n",
+							index, game->doomRpg->render->numSprites);
+						SDL_RWclose(rw);
+						return;
+					}
 
 					sprite->info = (sprite->info & 0xFFFF) | (File_readShort(rw) << 16);
 					sprite->x = File_readInt(rw);
@@ -1141,19 +1458,31 @@ void Game_loadWorldState(Game_t* game)
 					}
 					else if (i >= game->firstDropIndex && i < game->firstDropIndex + 8) {
 						data = File_readByte(rw);
-						if (data != -1) {
+						/* 0xFF means "this drop slot is empty".  File_readByte
+						 * returns a signed char on x86 but an unsigned one on
+						 * ARM, so test the byte value, not -1. */
+						if ((data & 0xff) != 0xff) {
 							data2 = File_readByte(rw);
 							entity->def = EntityDef_find(game->doomRpg->entityDef, (byte)data, (byte)data2);
-							sprite->ent = entity;
-							sprite->info = (sprite->info & 0xFFFFFE00) | entity->def->tileIndex;
+							if (entity->def != NULL) {
+								sprite->ent = entity;
+								sprite->info = (sprite->info & 0xFFFFFE00) | entity->def->tileIndex;
+							}
+							else {
+								printf("World: unknown drop entity %d/%d; skipping\n", data, data2);
+							}
 						}
 					}
 					else if ((entity->info & 0x8000000) != 0) {
 						data = File_readByte(rw);
 						data2 = File_readByte(rw);
 						entity->def = EntityDef_find(game->doomRpg->entityDef, (byte)data, (byte)data2);
-						sprite->info = (sprite->info & 0xFFFFFE00) | entity->def->tileIndex;
-						
+						if (entity->def != NULL) {
+							sprite->info = (sprite->info & 0xFFFFFE00) | entity->def->tileIndex;
+						}
+						else {
+							printf("World: unknown entity %d/%d; skipping\n", data, data2);
+						}
 					}
 					else {
 						sprite->info = (sprite->info & 0xFFFFFE00) | File_readShort(rw);
@@ -1161,17 +1490,30 @@ void Game_loadWorldState(Game_t* game)
 
 					if ((entity->info & 0x4000000) != 0) {
 						if ((sprite->info & 0x780000) != 0) {
-							Game_linkEntity(game, entity, entity->linkIndex % 32, entity->linkIndex / 32);
+							if (entity->linkIndex >= 0 && entity->linkIndex < 32 * 32) {
+								Game_linkEntity(game, entity, entity->linkIndex % 32, entity->linkIndex / 32);
+							}
 						}
 						else {
-							Game_linkEntity(game, entity, sprite->x >> 6, sprite->y >> 6);
+							int lx = sprite->x >> 6;
+							int ly = sprite->y >> 6;
+							if (lx >= 0 && lx < 32 && ly >= 0 && ly < 32) {
+								Game_linkEntity(game, entity, lx, ly);
+							}
 						}
 					}
 
 					Render_relinkSprite(game->doomRpg->render, sprite);
 				}
 				else {
-					line = &game->doomRpg->render->lines[(entity->info & 0xffff) - 1];
+					index = (entity->info & 0xffff) - 1;
+					if (index < 0 || index >= game->doomRpg->render->linesLength) {
+						printf("World: bad line index %d (map has %d); ignoring World\n",
+							index, game->doomRpg->render->linesLength);
+						SDL_RWclose(rw);
+						return;
+					}
+					line = &game->doomRpg->render->lines[index];
 
 					line->flags = File_readInt(rw);
 					if ((line->flags & 28) != 0) {
@@ -1190,7 +1532,32 @@ void Game_loadWorldState(Game_t* game)
 						}
 					}
 					if ((entity->info & 0x4000000) != 0) {
-						Game_linkEntity(game, entity, entity->linkIndex % 32, entity->linkIndex / 32);
+						if (entity->linkIndex >= 0 && entity->linkIndex < 32 * 32) {
+							Game_linkEntity(game, entity, entity->linkIndex % 32, entity->linkIndex / 32);
+						}
+					}
+				}
+			}
+
+			/* A save written by an older ARM build has no sprite reference
+			 * on its drop entities (the old guard cleared it).  Rebuild the
+			 * fixed slot and hide it, matching what a fresh map load does:
+			 * no entity, no render-node link.  Entity_spawnDropItem fills
+			 * in the definition, position and link when a drop actually
+			 * spawns. */
+			{
+				int dropSlot = Game_defaultDropSprite(game, i);
+				if (dropSlot >= 0) {
+					int si = (entity->info & 0xffff) - 1;
+					if (si < 0 || si >= game->doomRpg->render->numSprites) {
+						Sprite_t* dropSprite = Game_worldSprite(game->doomRpg->render, dropSlot);
+						entity->info = (entity->info & ~0xffff) | ((dropSlot + 1) & 0xffff);
+						entity->linkIndex = 0;
+						if (dropSprite != NULL) {
+							dropSprite->ent = NULL;
+							dropSprite->info |= SPRITE_FLAG_HIDDEN;
+						}
+						printf("World: repaired missing drop sprite on entity %d\n", i);
 					}
 				}
 			}
@@ -1198,6 +1565,12 @@ void Game_loadWorldState(Game_t* game)
 		
 		// Map Lines
 		cnt = File_readInt(rw);
+		if (cnt < 0 || cnt > game->doomRpg->render->linesLength) {
+			printf("World: line count %d does not match map (%d); ignoring rest of World\n",
+				cnt, game->doomRpg->render->linesLength);
+			SDL_RWclose(rw);
+			return;
+		}
 		for (i = 0; i < cnt; i++) {
 			bData = File_readBoolean(rw);
 			if (bData) {
@@ -1207,6 +1580,12 @@ void Game_loadWorldState(Game_t* game)
 		
 		// Map Sprites
 		cnt = File_readInt(rw);
+		if (cnt < 0 || cnt > game->doomRpg->render->numMapSprites) {
+			printf("World: sprite count %d does not match map (%d); ignoring rest of World\n",
+				cnt, game->doomRpg->render->numMapSprites);
+			SDL_RWclose(rw);
+			return;
+		}
 		for (i = 0; i < cnt; i++) {
 			bData = File_readBoolean(rw);
 			if (bData) {
@@ -1237,6 +1616,11 @@ void Game_loadWorldState(Game_t* game)
 
 		// GSprites
 		cnt = File_readInt(rw);
+		if (cnt < 0 || cnt > MAX_CUSTOM_SPRITES) {
+			printf("World: bad gsprite count %d; ignoring rest of World\n", cnt);
+			SDL_RWclose(rw);
+			return;
+		}
 		for (i = 0; i < cnt; i++) {
 
 			anim = File_readByte(rw);
@@ -1259,10 +1643,17 @@ void Game_loadWorldState(Game_t* game)
 			game->doomRpg->render->tileEvents[i] = (game->doomRpg->render->tileEvents[i] & 0xE1ffffff) | (File_readByte(rw) << 25);
 			int index = ((game->doomRpg->render->tileEvents[i] & 0x7FC00) >> 10) * BYTE_CODE_MAX;
 			int count = File_readInt(rw);
+			if (count < 0 || count > 31 * BYTE_CODE_MAX) {
+				printf("World: bad tile event count %d; ignoring rest of World\n", count);
+				SDL_RWclose(rw);
+				return;
+			}
 			for (int j = 0; j < count; j++) {
 				game->doomRpg->render->mapByteCode[index + (File_readInt(rw) * BYTE_CODE_MAX) + BYTE_CODE_ARG2] = 0;
 			}
 		}
+
+		Game_normalizeLoadedEntities(game);
 	}
 
 	SDL_RWclose(rw);
@@ -1367,6 +1758,7 @@ void Game_deleteSaveFiles(Game_t* game)
 	remove("Player");
 	remove("Player2");
 	remove("World");
+	remove("World.id");
 }
 
 void Game_remove(Game_t* game, Entity_t* entity)
@@ -1505,6 +1897,12 @@ boolean Game_executeEvent(Game_t* game, int event, int codeId, int arg1, int arg
 				if (entity) {
 					Entity_died(entity);
 				}
+
+				/* A script can show a monster that was killed earlier.  Make
+				 * it a live, killable monster again instead of leaving a
+				 * corpse sprite on a blocking, undead body. */
+				Game_restoreLiveMonster(sprite->ent, true);
+
 				Game_linkEntity(game, sprite->ent, sprite->x >> 6, sprite->y >> 6);
 			}
 			break;
@@ -1919,6 +2317,10 @@ void Game_saveConfig(Game_t* game, int num)
 	//printf("saveConfig %d\event", num);
 
 	rw = SDL_RWFromFile("Config", "w");
+	if (rw == NULL) {
+		printf("saveConfig: cannot open Config for writing: %s\n", SDL_GetError());
+		return;
+	}
 
 	version = CONFIG_VERSION;
 	File_writeInt(rw, version);
@@ -1946,6 +2348,19 @@ void Game_saveConfig(Game_t* game, int num)
 		}
 	}
 
+	/* Appended after the version-23 fields; older builds simply ignore it. */
+	File_writeByte(rw, sdlVideo.bilinearFilter);
+
+#ifdef MIYOO_A30
+	// New (A30): number-pad overlay bindings.
+	for (int j = 0; j < KEYBINDS_MAX; j++) {
+		File_writeInt(rw, keyMapping[KEYBIND_NUMPAD].keyBinds[j]);
+	}
+#endif
+
+	/* New: in-game rumble intensity (appended after the older fields). */
+	File_writeByte(rw, game->doomRpg->doomCanvas->vibrateIntensity);
+
 	SDL_RWclose(rw);
 }
 
@@ -1957,6 +2372,10 @@ void Game_savePlayerState(Game_t* game, char* fileName, char* fileMapName, int x
 	printf("savePlayerState storeName: %s mapName: %s viewX: %d viewY: %d viewAngle: %d\n", fileName, fileMapName, x, y, angle);
 
 	rw = SDL_RWFromFile(fileName, "w");
+	if (rw == NULL) {
+		printf("savePlayerState: cannot open %s for writing: %s\n", fileName, SDL_GetError());
+		return;
+	}
 
 	len = ((SDL_strlen(fileMapName) + 1) << 16) >> 16;
 	File_writeShort(rw, len);
@@ -2046,11 +2465,20 @@ void Game_saveWorldState(Game_t* game)
 	int i, j;
 
 	rw = SDL_RWFromFile("World", "wb");
+	if (rw == NULL) {
+		printf("saveWorldState: cannot open World for writing: %s\n", SDL_GetError());
+		return;
+	}
+
+	/* The "World" file keeps the original desktop layout (no header) so it
+	 * stays interchangeable with the PC build.  Map identity lives in the
+	 * separate "World.id" file, which the desktop build simply ignores. */
 
 	// Map Entities
 	File_writeInt(rw, game->numEntities);
 	for (i = 0; i < game->numEntities; i++) {
 		entity = &game->entities[i];
+
 		File_writeInt(rw, entity->info);
 		File_writeShort(rw, entity->linkIndex);
 
@@ -2078,8 +2506,14 @@ void Game_saveWorldState(Game_t* game)
 					}
 				}
 				else if ((entity->info & 0x8000000) != 0x0) {
-					File_writeByte(rw, entity->def->eType);
-					File_writeByte(rw, entity->def->eSubType);
+					if (entity->def != NULL) {
+						File_writeByte(rw, entity->def->eType);
+						File_writeByte(rw, entity->def->eSubType);
+					}
+					else {
+						File_writeByte(rw, -1);
+						File_writeByte(rw, 0);
+					}
 				}
 				else {
 					File_writeShort(rw, sprite->info & 0x1FF);
@@ -2137,7 +2571,8 @@ void Game_saveWorldState(Game_t* game)
 	j = 0;
 	for (i = 0; i < MAX_CUSTOM_SPRITES; i++) {
 		gSprite = &game->gsprites[i];
-		if ((gSprite->flags & 1) != 0 && (gSprite->flags & 2) == 0 && gSprite->index == 3) {
+		if (gSprite->sprite != NULL &&
+			(gSprite->flags & 1) != 0 && (gSprite->flags & 2) == 0 && gSprite->index == 3) {
 			j++;
 		}
 	}
@@ -2147,7 +2582,8 @@ void Game_saveWorldState(Game_t* game)
 	File_writeInt(rw, j);
 	for (i = 0; i < MAX_CUSTOM_SPRITES; i++) {
 		gSprite = &game->gsprites[i];
-		if ((gSprite->flags & 1) != 0 && (gSprite->flags & 2) == 0 && gSprite->index == 3) {
+		if (gSprite->sprite != NULL &&
+			(gSprite->flags & 1) != 0 && (gSprite->flags & 2) == 0 && gSprite->index == 3) {
 			File_writeByte(rw, gSprite->sprite->info & 511);
 			File_writeByte(rw, (gSprite->sprite->info & 7680) >> 9);
 			File_writeInt(rw, gSprite->sprite->x);
@@ -2185,6 +2621,7 @@ void Game_saveWorldState(Game_t* game)
 	
 
 	SDL_RWclose(rw);
+	Game_writeWorldId(game);
 }
 
 void Game_setLineLocked(Game_t* game, int index, boolean z, boolean z2)

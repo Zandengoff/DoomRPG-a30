@@ -27,6 +27,9 @@ typedef unsigned char byte;
 #endif
 
 #define KEYBINDS_MAX 10
+#define KEYBIND_ACTION_COUNT 13
+#define KEYBIND_NUMPAD 12
+#define KEYBIND_RESET (-2)
 #define IS_MOUSE_BUTTON			0x10000
 #define IS_CONTROLLER_BUTTON	0x20000
 typedef struct keyMapping_s
@@ -35,9 +38,9 @@ typedef struct keyMapping_s
 	int keyBinds[KEYBINDS_MAX];
 } keyMapping_t;
 
-extern keyMapping_t keyMapping[12];
-extern keyMapping_t keyMappingTemp[12];
-extern keyMapping_t keyMappingDefault[12];
+extern keyMapping_t keyMapping[KEYBIND_ACTION_COUNT];
+extern keyMapping_t keyMappingTemp[KEYBIND_ACTION_COUNT];
+extern keyMapping_t keyMappingDefault[KEYBIND_ACTION_COUNT];
 
 enum _AVKType {
 	AVK_UNDEFINED = 0,	// hex 0xE010; dec 57360

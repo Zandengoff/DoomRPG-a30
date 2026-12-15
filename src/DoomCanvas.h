@@ -17,6 +17,14 @@ struct Hud_s;
 struct MenuSystem_s;
 struct ParticleSystem_s;
 
+/* In-game rumble levels, also stored in Config. */
+enum _VibrateIntensity {
+	VIBRATE_OFF = 0,
+	VIBRATE_WEAK = 1,
+	VIBRATE_MEDIUM = 2,
+	VIBRATE_STRONG = 3
+};
+
 typedef struct DoomCanvas_s
 {
 	int memory;
@@ -61,6 +69,7 @@ typedef struct DoomCanvas_s
 	int saveType;
 	boolean renderOnly;
 	boolean vibrateEnabled;
+	int vibrateIntensity;
 	boolean skipIntro;
 	boolean legalsSkip;
 	boolean abortMove;
@@ -209,6 +218,7 @@ void DoomCanvas_drawRGB(DoomCanvas_t* doomCanvas);
 void DoomCanvas_drawImageSpecial(DoomCanvas_t* doomCanvas, Image_t* img, int xSrc, int ySrc, int width, int height, int param_7, int xDst, int yDst, int flags);
 void DoomCanvas_drawScrollBar(DoomCanvas_t* doomCanvas, int y, int totalHeight, int i3, int i4, int i5);
 void DoomCanvas_drawSoftKeys(DoomCanvas_t* doomCanvas, char* softKeyLeft, char* softKeyRight);
+void DoomCanvas_setSoftKeys(DoomCanvas_t* doomCanvas, boolean on);
 void DoomCanvas_scrollSpaceBG(DoomCanvas_t* doomCanvas);
 void DoomCanvas_drawString1(DoomCanvas_t* doomCanvas, char* text, int x, int y, int flags);
 void DoomCanvas_drawString2(DoomCanvas_t* doomCanvas, char* text, int x, int y, int flags, int param_6);
@@ -256,6 +266,7 @@ void DoomCanvas_startDialogPassword(DoomCanvas_t* doomCanvas, char* text);
 void DoomCanvas_startShake(DoomCanvas_t* doomCanvas, int i, int i2, int i3);
 void DoomCanvas_startSpeedTest(DoomCanvas_t* doomCanvas, boolean b);
 void DoomCanvas_vibrate(DoomCanvas_t* doomCanvas, int i);
+void DoomCanvas_setVibrateIntensity(DoomCanvas_t* doomCanvas, int intensity);
 void DoomCanvas_startup(DoomCanvas_t* doomCanvas);
 void DoomCanvas_uncoverAutomap(DoomCanvas_t* doomCanvas);
 void DoomCanvas_unloadMedia(DoomCanvas_t* doomCanvas);

@@ -13,6 +13,14 @@
 #include "SDL_Video.h"
 #include "Z_Zip.h"
 
+#ifdef MIYOO_A30
+#include <unistd.h>
+#include "a30/a30_input.h"
+#include "a30/a30_overlay.h"
+#include "a30/a30_platform.h"
+#include "a30/a30_video.h"
+#endif
+
 extern DoomRPG_t* doomRpg;
 int main(int argc, char* args[])
 {
@@ -21,11 +29,33 @@ int main(int argc, char* args[])
 	int		mouseTime = 0;
 	int		key, oldKey, mouse_Button;
 
+	/* Keep the device log useful even if the process dies mid-load. */
+	setvbuf(stdout, NULL, _IONBF, 0);
+
+#ifdef MIYOO_A30
+	A30_InitPaths(argc, args);
+	A30_InstallSignalHandlers();
+	A30_InputInit();
+#endif
+
 	Z_Init();
 	SDL_InitVideo();
 	SDL_InitAudio();
 
+#ifdef MIYOO_A30
+	if (A30_GetZipPath() == NULL) {
+		A30_ShowError("DOOM RPG",
+			"DoomRPG.zip was not found.\n\n"
+			"Put DoomRPG.zip next to the game\n"
+			"or in its data/ folder.\n\n"
+			"See README.txt for details.");
+		_exit(1);
+	}
+	openZipFile(A30_GetZipPath(), &zipFile);
+	A30_EnsureMenuLogo();
+#else
 	openZipFile("DoomRPG.zip", &zipFile);
+#endif
 
 	/*int size;
 	byte* data;
@@ -46,7 +76,11 @@ int main(int argc, char* args[])
 
 	//Hud_addMessage(doomRpg->hud, "Bienvenido a Doom RPG por GEC...");
 
+#ifdef MIYOO_A30
+	const Uint8* state = A30_GetKeyboardState();
+#else
 	const Uint8* state = SDL_GetKeyboardState(NULL);
+#endif
 
 	key = 0;
 	oldKey = -1;
@@ -54,6 +88,12 @@ int main(int argc, char* args[])
 	
 	while (doomRpg->closeApplet != true)
 	{
+#ifdef MIYOO_A30
+		if (A30_TermRequested()) {
+			doomRpg->closeApplet = true;
+			break;
+		}
+#endif
 
 		int currentTimeMillis = DoomRPG_GetUpTimeMS();
 
@@ -61,6 +101,27 @@ int main(int argc, char* args[])
 
 		while (SDL_PollEvent(&ev))
 		{
+#ifdef MIYOO_A30
+			if (A30_InputEventIsHome(&ev)) {
+				if (doomRpg != NULL) {
+					doomRpg->closeApplet = true;
+				}
+				break;
+			}
+			if (ev.type == SDL_KEYDOWN || ev.type == SDL_KEYUP) {
+				if (A30_OverlayIsOpen()) {
+					A30_OverlayHandleEvent(&ev);
+					continue;
+				}
+				if (!(doomRpg != NULL && doomRpg->menuSystem != NULL && doomRpg->menuSystem->setBind) &&
+					A30_OverlayShouldOpen(&ev)) {
+					A30_OverlayOpen();
+					A30_InputReset();
+					continue;
+				}
+			}
+			A30_InputHandleEvent(&ev);
+#endif
 			// check event type
 			switch (ev.type) {
 
@@ -143,14 +204,11 @@ int main(int argc, char* args[])
 
 					if (ev.window.event == SDL_WINDOWEVENT_CLOSE) {
 						SDL_Log("Window %d closed", ev.window.windowID);
-						closeZipFile(&zipFile);
-						DoomRPG_FreeAppData(doomRpg);
-						SDL_CloseAudio();
-						SDL_Close();
-						exit(0);
+						doomRpg->closeApplet = true;
 						break;
 					}
 
+#ifndef MIYOO_A30
 					if (ev.window.event != SDL_WINDOWEVENT_CLOSE)
 					{
 						int w, h;
@@ -158,13 +216,13 @@ int main(int argc, char* args[])
 						SDL_WarpMouseInWindow(sdlVideo.window, w / 2, h / 2);
 						SDL_GetRelativeMouseState(NULL, NULL);
 					}
+#endif
 					break;
 				}
 
 				case SDL_QUIT:
 				{
-					// shut down
-					exit(0);
+					doomRpg->closeApplet = true;
 					break;
 				}
 			}
@@ -190,16 +248,28 @@ int main(int argc, char* args[])
 			}
 		}
 		
+		if (doomRpg->closeApplet) {
+			break;
+		}
+
 		if (currentTimeMillis > UpTime) {
 			UpTime = currentTimeMillis + 15;
 			DoomRPG_loopGame(doomRpg);
 		}
 	}
 
+#ifdef MIYOO_A30
+	/* SDL's audio teardown is unreliable on the A30 after ALSA underruns
+	 * (it crashes inside SDL_CloseAudio).  The process exit closes ALSA and
+	 * the mali window anyway, so shut down the game with a clean status. */
+	closeZipFile(&zipFile);
+	_exit(0);
+#else
 	closeZipFile(&zipFile);
 	DoomRPG_FreeAppData(doomRpg);
 	SDL_CloseAudio();
 	SDL_Close();
 
 	return 0;
+#endif
 }

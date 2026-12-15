@@ -134,6 +134,20 @@ void closeZipFile(zip_file_t* zipFile)
 	}
 }
 
+unsigned char* readZipFileEntryOptional(const char* name, zip_file_t* zipFile, int* sizep)
+{
+	int i;
+
+	for (i = 0; i < zipFile->entry_count; i++) {
+		if (!SDL_strcasecmp(name, zipFile->entry[i].name)) {
+			return readZipFileEntry(name, zipFile, sizep);
+		}
+	}
+
+	printf("Zip: optional entry not found: %s\n", name);
+	return NULL;
+}
+
 unsigned char* readZipFileEntry(const char* name, zip_file_t* zipFile, int* sizep)
 {
 	zip_entry_t* entry = NULL;

@@ -30,5 +30,8 @@ void findAndReadZipDir(zip_file_t* zipFile, int startoffset);
 void openZipFile(const char* name, zip_file_t* zipFile);
 void closeZipFile(zip_file_t* zipFile);
 unsigned char* readZipFileEntry(const char* name, zip_file_t* zipFile, int* sizep);
+/* Like readZipFileEntry, but a missing entry is not fatal (used for optional
+ * audio files so an incomplete asset pack can still boot). */
+unsigned char* readZipFileEntryOptional(const char* name, zip_file_t* zipFile, int* sizep);
 
 #endif

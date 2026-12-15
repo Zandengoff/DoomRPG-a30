@@ -2,6 +2,7 @@
 #define SOUND_H__
 
 #include <SDL_mixer.h>
+#include "Music.h"
 
 struct DoomRPG_s;
 struct Image_s;
@@ -20,13 +21,12 @@ typedef struct AudioFile_s
 	void* ptr;
 } AudioFile_t;
 
-#include <fluidsynth.h>
 typedef struct SoundChannel_s
 {
 	//int heap;
 	Mix_Chunk* mediaAudioSound;
 	//Mix_Music* mediaAudioMusic;
-	fluid_player_t* mediaAudioMusic;
+	Music_t* mediaAudioMusic;
 	int size;
 	//short resourceID;
 	//byte field_0xe;
@@ -55,7 +55,7 @@ void Sound_loadSound(Sound_t* sound, int chan, short resourceID);
 void Sound_readySound(Sound_t* sound, int chan);
 void Sound_playSound(Sound_t* sound, int resourceID, byte flags, int priority);
 void Sound_freeSounds(Sound_t* sound);
-int Sound_getFromResourceID(resourceID);
+int Sound_getFromResourceID(int resourceID);
 void Sound_updateVolume(Sound_t* sound);
 int Sound_minusVolume(Sound_t* sound, int volume);
 int Sound_addVolume(Sound_t* sound, int volume);

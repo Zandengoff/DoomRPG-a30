@@ -1,6 +1,8 @@
 #ifndef SDL_VIDEO_H__
 #define SDL_VIDEO_H__
 
+#include <SDL.h>
+
 typedef struct SDLVideo_s
 {
 	SDL_Window* window;
@@ -11,6 +13,7 @@ typedef struct SDLVideo_s
 	boolean vSync;
 	boolean integerScaling;
 	boolean displaySoftKeys;
+	boolean bilinearFilter;
 	int resolutionIndex;
 } SDLVideo_t;
 
@@ -24,6 +27,7 @@ void SDL_RenderDrawCircle(SDL_Renderer* renderer, int x, int y, int r);
 
 //-----
 
+#ifndef MIYOO_A30
 #include <fluidsynth.h>
 typedef struct FluidSynth_s
 {
@@ -33,6 +37,7 @@ typedef struct FluidSynth_s
 } FluidSynth_t;
 
 extern FluidSynth_t fluidSynth;
+#endif
 
 void SDL_InitAudio(void);
 void SDL_CloseAudio(void);

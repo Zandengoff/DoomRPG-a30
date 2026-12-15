@@ -14,6 +14,10 @@
 #include "Sound.h"
 #include "SDL_Video.h"
 
+#ifdef MIYOO_A30
+#include "a30/a30_input.h"
+#endif
+
 MenuSystem_t* MenuSystem_init(MenuSystem_t* menuSystem, DoomRPG_t* doomRpg)
 {
 	printf("MenuSystem_init\n");
@@ -397,7 +401,11 @@ void MenuSystem_paint(MenuSystem_t* menuSystem)
 							SDL_snprintf(textField, sizeof(textField), "%s", SDL_MouseGetNameButton(keyMappingTemp[mItem->action].keyBinds[menuSystem->nextMsg % j] & ~(IS_CONTROLLER_BUTTON | IS_MOUSE_BUTTON)));
 						}
 						else{
+#ifdef MIYOO_A30
+							SDL_snprintf(textField, sizeof(textField), "%s", A30_ButtonName(keyMappingTemp[mItem->action].keyBinds[menuSystem->nextMsg % j]));
+#else
 							SDL_snprintf(textField, sizeof(textField), "%s", SDL_GetScancodeName(keyMappingTemp[mItem->action].keyBinds[menuSystem->nextMsg % j]));
+#endif
 						}
 					}
 					DoomRPG_setFontColor(menuSystem->doomRpg, 0xff80C0FF);
